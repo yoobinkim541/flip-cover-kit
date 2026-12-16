@@ -56,8 +56,9 @@ Everything listens on `127.0.0.1` or your Tailscale address only. No accounts, n
 
 ```bash
 # 1) In Termux
-pkg install python android-tools cronie
-mkdir -p ~/.termux/bin && cp cover/adb-self-connect.sh ~/.termux/bin/mobile-adb-self-connect.sh && chmod +x ~/.termux/bin/*.sh
+pkg install python android-tools cronie termux-services
+mkdir -p ~/.termux/bin ~/.termux/logs          # scripts log to ~/.termux/logs/mobile-services-watchdog.log
+cp cover/adb-self-connect.sh ~/.termux/bin/mobile-adb-self-connect.sh && chmod +x ~/.termux/bin/*.sh
 ~/.termux/bin/mobile-adb-self-connect.sh && cat ~/.termux/adb-serial        # finds the wireless-debugging port
 
 # 2) Config (copy and edit addresses; keep it out of git)
@@ -70,7 +71,7 @@ python cover/launcher.py &
 ```
 
 4. On the cover screen open `http://127.0.0.1:8070` in Chrome and **Install app**. Find the WebAPK package (`adb shell pm list packages | grep webapk`), put it in `dashboard_package` and in `~/.termux/dashboard-webapk`.
-5. Keep it on screen: `crontab -e` → `*/5 * * * * ~/flip-cover-kit/cover/show.sh` (wakes the screen, relaunches the dashboard when the cover home is in front, handles dimming, restarts the island service).
+5. Keep it on screen: `sv-enable crond` (restart Termux once after installing termux-services), then `crontab -e` → `*/5 * * * * ~/flip-cover-kit/cover/show.sh` (wakes the screen, relaunches the dashboard when the cover home is in front, handles dimming, restarts the island service).
 6. Island app:
    ```bash
    bash island/build.sh                                  # → island/out/flip5-island.apk (debug-signed)
@@ -121,12 +122,12 @@ MIT
 
 ### 설치 요약
 
-1. Termux에 `python`, `android-tools`, `cronie`를 설치하고, 무선 디버깅을 **폰 자신에** 한 번 페어링합니다(`adb pair 127.0.0.1:<포트> <코드>`).
-2. `cover/adb-self-connect.sh`를 `~/.termux/bin/mobile-adb-self-connect.sh`로 복사합니다.
+1. Termux에 `python`, `android-tools`, `cronie`, `termux-services`를 설치하고, 무선 디버깅을 **폰 자신에** 한 번 페어링합니다(`adb pair 127.0.0.1:<포트> <코드>`).
+2. `mkdir -p ~/.termux/bin ~/.termux/logs` 후 `cover/adb-self-connect.sh`를 `~/.termux/bin/mobile-adb-self-connect.sh`로 복사합니다(로그는 `~/.termux/logs/mobile-services-watchdog.log`).
 3. `cover/config.example.json`을 복사해 주소를 고치고 `FLIP_COVER_CONFIG`로 지정합니다(설정 파일은 저장소에 넣지 않습니다).
 4. `python cover/dashboard.py --port 8070`과 `python cover/launcher.py`를 띄웁니다(runit 등으로 상시 실행).
 5. 커버 화면 Chrome에서 `http://127.0.0.1:8070`을 열어 **앱 설치**하고, WebAPK 패키지 이름을 설정의 `dashboard_package`와 `~/.termux/dashboard-webapk`에 적습니다.
-6. 5분마다 `cover/show.sh`를 crond로 돌립니다(화면 깨우기, 대시보드 다시 띄우기, 밝기, 아일랜드 서비스 확인).
+6. `sv-enable crond`(termux-services 설치 후 Termux 한 번 재시작)로 crond를 켜고, 5분마다 `cover/show.sh`를 돌립니다(화면 깨우기, 대시보드 다시 띄우기, 밝기, 아일랜드 서비스 확인).
 7. 아일랜드 앱은 위 영어 설명의 명령으로 빌드·설치합니다(Gradle 없이 Android SDK만).
 8. PC에는 [pc-agent](pc-agent/README.md)를 Tailscale 주소에만 엽니다.
 

@@ -63,6 +63,7 @@ public class IslandService extends Service {
     private WindowManager.LayoutParams params;
     private String artUrl = "";
     private volatile String dashboardPackage = "";
+    private Display cover;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -83,7 +84,7 @@ public class IslandService extends Service {
     }
 
     private void attach() {
-        Display cover = getSystemService(DisplayManager.class).getDisplay(COVER_DISPLAY);
+        cover = getSystemService(DisplayManager.class).getDisplay(COVER_DISPLAY);
         if (cover == null) {
             stopSelf();
             return;
@@ -121,8 +122,14 @@ public class IslandService extends Service {
     }
 
     private void poll() {
+        // 커버 화면이 꺼져 있으면(밤·펼친 상태) 묻지 않는다. 서버가 그때마다 adb로 재생 정보를 읽지 않게.
+        if (cover.getState() != Display.STATE_ON) {
+            main.post(() -> view.update(false, false, false, "", false, 0, false, null));
+            return;
+        }
         try {
             JSONObject state = new JSONObject(new String(get(ISLAND_URL, 3000), "UTF-8"));
+            boolean dim = state.optBoolean("dim");
             boolean show = state.optBoolean("show");
             boolean bar = state.optBoolean("bar");
             String who = state.optString("who", "");
@@ -133,18 +140,22 @@ public class IslandService extends Service {
             Bitmap bitmap = null;
             boolean newArt = !art.equals(artUrl);
             if (newArt && art.startsWith("https://")) {
-                byte[] bytes = get(art.replace("600x600bb", "100x100bb"), 8000);
-                bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                try {   // 표지를 못 받아도 아일랜드는 기본 원판으로 보인다(같은 곡이면 다시 받지 않는다)
+                    byte[] bytes = get(art.replace("600x600bb", "100x100bb"), 8000);
+                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                } catch (Exception ignored) {
+                    bitmap = null;
+                }
             }
             final Bitmap loaded = bitmap;
             if (newArt) artUrl = art;
             main.post(() -> {
                 place(bar);
-                view.update(show || bar, bar, who, playing, alerts, newArt, loaded);
+                view.update(show || bar, bar, dim, who, playing, alerts, newArt, loaded);
             });
         } catch (Exception e) {
             // 대시보드 서버가 없으면 아일랜드를 숨긴다(대시보드도 안 보이는 상태)
-            main.post(() -> view.update(false, false, "", false, 0, false, null));
+            main.post(() -> view.update(false, false, false, "", false, 0, false, null));
         }
     }
 
@@ -219,8 +230,9 @@ public class IslandService extends Service {
             big.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         }
 
-        void update(boolean show, boolean bar, String who, boolean playing, int alerts, boolean newArt, Bitmap bitmap) {
+        void update(boolean show, boolean bar, boolean dim, String who, boolean playing, int alerts, boolean newArt, Bitmap bitmap) {
             setVisibility(show ? VISIBLE : GONE);
+            setAlpha(dim ? 0.45f : 1f);   // 대시보드의 "어둡게"와 같은 정도
             this.bar = bar;
             this.who = who;
             if (newArt) {
@@ -241,13 +253,15 @@ public class IslandService extends Service {
             LocalTime t = LocalTime.now();
             String time = String.format("%02d:%02d", t.getHour(), t.getMinute());
             if (bar) {
-                // 대시보드 제목 줄: 왼쪽 화면 이름(넘치면 글자를 줄인다), 오른쪽 시각, 경고가 있으면 시각 앞 빨간 점
+                // 대시보드 제목 줄: 왼쪽 화면 이름(넘치면 글자를 줄인다), 오른쪽 시각.
+                // 경고 점은 페이지가 띠 바로 아래에 그린다(띠는 터치를 받을 수 없어서 누를 수 있는 쪽에 둔다).
+                // 번인 방지: 대시보드 판처럼 몇 분마다 글자를 몇 px 옮긴다.
+                canvas.translate(((t.getMinute() / 3) % 5 - 2) * 3, 0);
                 float baseline = h / 2 - (big.descent() + big.ascent()) / 2;
                 float clockLeft = w - 12 - big.measureText(time);
                 canvas.drawText(time, w - 12, baseline, big);
-                if (alerts > 0) canvas.drawCircle(clockLeft - 14, h / 2, 7, dot);
                 // 왼쪽은 카메라 구멍의 둥근 모서리에 글자 첫머리가 걸리지 않게 26px 띄운다
-                float left = 26, room = clockLeft - (alerts > 0 ? 34 : 20) - left;
+                float left = 26, room = clockLeft - 20 - left;
                 float size = 32;
                 title.setTextSize(size);
                 while (title.measureText(who) > room && size > 20) title.setTextSize(size -= 1);

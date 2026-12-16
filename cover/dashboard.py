@@ -44,7 +44,7 @@ DEFAULT_CONFIG = {
     "poll_seconds": 3,
     # 이 시간대(시작 시, 끝 시)에는 화면을 비우고 Wake Lock을 놓아 화면이 꺼지게 한다.
     "night_hours": [1, 8],
-    # 잠들기 전 시간대: 화면을 어둡게 하고 커버 밝기를 낮춘다(flip5-dashboard-show가 시스템 밝기를 바꾼다).
+    # 잠들기 전 시간대: 화면을 어둡게 하고 커버 밝기를 낮춘다(cover/show.sh가 시스템 밝기를 바꾼다).
     "dim_hours": [23, 1],
 }
 # 경고 기준
@@ -66,11 +66,11 @@ THERMAL = Path("/sys/class/thermal")
 
 state_lock = threading.Lock()
 latest: dict[str, dict] = {}
-# 메뉴의 "화면 끄기"가 정한 시각까지 flip5-dashboard-show가 화면을 깨우지 않는다(만지면 0으로 돌아온다)
+# 메뉴의 "화면 끄기"가 정한 시각까지 cover/show.sh가 화면을 깨우지 않는다(만지면 0으로 돌아온다)
 screen_off_until = 0.0
 # 대시보드 페이지가 화면에 보이는지와 지금 화면 이름(페이지가 /api/presence로 알려 준다).
 # 커버 화면 아일랜드 앱이 이걸 보고, 대시보드가 보이면 위쪽 띠에 화면 이름·시각을, 안 보이면 작은 아일랜드를 띄운다.
-presence = {"visible": False, "at": 0.0, "who": ""}
+presence = {"visible": False, "at": 0.0, "who": "", "dim": False, "night": False}
 PRESENCE_SECONDS = 10
 island_seen = 0.0   # 아일랜드 앱이 마지막으로 물어본 시각. 앱이 돌고 있으면 페이지는 자기 제목 줄을 숨긴다.
 history: dict[str, deque] = {}
@@ -367,7 +367,8 @@ class Handler(BaseHTTPRequestHandler):
         self.path = path
         if path == "/api/presence":
             params = urllib.parse.parse_qs(query)
-            presence.update(visible=params.get("v") == ["1"], at=time.time(), who=(params.get("who") or [""])[0][:80])
+            presence.update(visible=params.get("v") == ["1"], at=time.time(), who=(params.get("who") or [""])[0][:80],
+                            dim=params.get("d") == ["1"], night=params.get("n") == ["1"])
             self.send(204, b"", "text/plain")
         elif self.path == "/api/island":
             self.island()
@@ -407,7 +408,9 @@ class Handler(BaseHTTPRequestHandler):
         global island_seen
         now = island_seen = time.time()
         visible = presence["visible"] and now - presence["at"] < PRESENCE_SECONDS
-        body = {"show": not visible, "bar": visible, "who": presence["who"] if visible else "",
+        # 밤(화면을 비우는 시간·화면 끄기)에는 띠도 비운다. 어둡게일 때는 띠도 흐리게(번인·눈부심).
+        body = {"show": not visible, "bar": visible and not presence["night"], "who": presence["who"] if visible else "",
+                "dim": presence["dim"],
                 "dashboard_package": self.config.get("dashboard_package", ""),
                 "alerts": len(snapshot(self.config)["alerts"]), "playing": False, "art": None}
         if not visible:
@@ -446,6 +449,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send(403, b'{"ok": false, "error": "forbidden"}', "application/json")
             return
         key, label = targets[self.path]
+        if not self.config.get(key):   # 예: 데스크탑 스위치·조명을 안 쓰는 설정
+            self.send(501, json.dumps({"ok": False, "error": f"{label} 주소가 설정되지 않았어요"}, ensure_ascii=False).encode("utf-8"),
+                      "application/json; charset=utf-8")
+            return
         url = self.config[key] + {"/api/launch": "/launch", "/api/notify": "/notify", "/api/media-key": "/media-key"}.get(self.path, "")
         payload = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096))
         request = urllib.request.Request(url, method="POST", data=payload,
@@ -539,6 +546,9 @@ PAGE = r"""<!doctype html>
      누르면 확인 처리되어 원래 화면으로 돌아가고, 문제가 남아 있는 동안 시계 옆에 빨간 점만 남긴다. */
   body.alert .clock::before { content: ''; display: inline-block; width: 14px; height: 14px; border-radius: 7px;
                               margin-right: 12px; vertical-align: middle; background: var(--crit); }
+  /* 제목 줄이 띠(아일랜드 앱)로 올라가면 빨간 점은 페이지 오른쪽 위에 따로 둔다. 띠는 터치를 받을 수 없어서 여기를 누른다. */
+  .alert-dot { display: none; position: absolute; top: 14px; right: 30px; width: 18px; height: 18px; border-radius: 9px; background: var(--crit); }
+  body.island-head.alert:not(.unacked) .alert-dot { display: block; }
   .alertbar { display: none; font-size: 36px; font-weight: 500; color: var(--crit); white-space: nowrap; }
   body.unacked .alertbar { display: block; }
   body.unacked #head { display: none; }
@@ -735,6 +745,7 @@ PAGE = r"""<!doctype html>
 <div class="stage" id="stage">
   <div>
     <header class="fade" id="head"><div class="who" id="who">연결 중</div><div class="clock" id="clock"></div></header>
+    <i class="alert-dot" aria-hidden="true"></i>
     <div class="alertbar" id="alertbar"></div>
     <div class="pager" id="pager"></div>
   </div>
@@ -1516,7 +1527,8 @@ addEventListener('pointerup', e => {
   }
   if (vertical && dy < 0) { openMenu(); return; }           // 위로 밀면 메뉴
   // 시계 옆 빨간 점을 누르면 확인한 경고를 다시 띄운다. 점과 시계는 작아서 오른쪽 위 구석 전체를 누를 자리로 쓴다.
-  if (Math.abs(dx) < 40 && document.body.classList.contains('alert') && e.clientY < 70 && e.clientX > innerWidth * .55) {
+  const cornerY = document.body.classList.contains('island-head') ? 40 : 70;   // 띠 모드면 오른쪽 위 점 근처만
+  if (Math.abs(dx) < 40 && document.body.classList.contains('alert') && e.clientY < cornerY && e.clientX > innerWidth * .55) {
     showAlerts();
     return;
   }
@@ -1598,7 +1610,9 @@ document.addEventListener('visibilitychange', holdScreen);
 // 보이는지와 지금 화면 이름을 서버에 알린다. 커버 화면 아일랜드 앱이 이걸 보고 띠에 이름을 쓰거나 작은 아일랜드를 띄운다.
 function reportPresence() {
   const page = pages[index], who = page ? page.who + (page.os ? ` · ${page.os}` : '') : '';
-  fetch(`/api/presence?v=${document.visibilityState === 'visible' ? 1 : 0}&who=${encodeURIComponent(who)}`,
+  const cls = document.body.classList;
+  fetch(`/api/presence?v=${document.visibilityState === 'visible' ? 1 : 0}&d=${cls.contains('dim') ? 1 : 0}`
+        + `&n=${cls.contains('night') ? 1 : 0}&who=${encodeURIComponent(who)}`,
         { cache: 'no-store', keepalive: true }).catch(() => {});
 }
 document.addEventListener('visibilitychange', reportPresence);
