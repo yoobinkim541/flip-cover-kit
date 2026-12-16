@@ -157,14 +157,24 @@ def buds_status() -> dict:
     return {"name": named.group(2).strip(), "connected": bool(acl and acl.group(1) == "Y")}
 
 
-def ui_bounds(text: str) -> tuple[int, int] | None:
-    """커버 화면 UI 트리에서 text가 그대로인 항목의 가운데 좌표."""
+def ui_bounds(text: str) -> tuple[tuple[int, int] | None, bool]:
+    """커버 화면 UI 트리에서 text가 그대로인 항목의 가운데 좌표, 그리고 그 근처에 '연결됨'이 보이는지.
+    삼성 블루투스 목록은 연결된 기기를 누르면 끊으므로, 연결됨이 보이면 누르지 않는다."""
     xml = adb("uiautomator dump --display-id " + COVER_DISPLAY + " /sdcard/flip5-ui.xml >/dev/null && cat /sdcard/flip5-ui.xml")
     found = re.search(r'text="' + re.escape(text) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
     if not found:
-        return None
+        return None, False
     x1, y1, x2, y2 = map(int, found.groups())
-    return (x1 + x2) // 2, (y1 + y2) // 2
+    connected = bool(re.search(r'(연결됨|Connected)', xml[found.end():found.end() + 1500]))
+    return ((x1 + x2) // 2, (y1 + y2) // 2), connected
+
+
+def cover_top() -> str:
+    """커버 화면 맨 앞 액티비티 줄."""
+    dump = adb("dumpsys activity activities")
+    block = dump.split("Display #" + COVER_DISPLAY, 1)[-1].split("Display #0", 1)[0]
+    found = re.search(r"topResumedActivity=.*", block)
+    return found.group(0) if found else ""
 
 
 def connect_buds() -> dict:
@@ -176,14 +186,16 @@ def connect_buds() -> dict:
     adb("cmd", "bluetooth_manager", "enable")
     adb("am", "start", "--display", COVER_DISPLAY, "-a", "android.settings.BLUETOOTH_SETTINGS")
     try:
-        point = None
+        point, shown_connected = None, False
         for _ in range(6):                       # 설정 화면이 뜨고 기기 목록이 채워질 때까지
             time.sleep(1)
-            point = ui_bounds(status["name"])
+            point, shown_connected = ui_bounds(status["name"])
             if point:
                 break
         if not point:
             return {"ok": False, "error": "블루투스 목록에서 버즈를 찾지 못했어요"}
+        if shown_connected:                      # 그 사이 연결됐다. 누르면 끊긴다.
+            return {"ok": True, "action": "already", "name": status["name"]}
         adb("input", "-d", COVER_DISPLAY, "tap", str(point[0]), str(point[1]))
         for _ in range(10):
             time.sleep(1)
@@ -191,7 +203,9 @@ def connect_buds() -> dict:
                 return {"ok": True, "action": "connected", "name": status["name"]}
         return {"ok": False, "error": "버즈가 응답하지 않아요(케이스를 열어 두세요)"}
     finally:
-        adb("input", "-d", COVER_DISPLAY, "keyevent", "KEYCODE_BACK")   # 블루투스 설정을 닫고 대시보드로
+        # 커버 맨 앞이 설정일 때만 뒤로(설정이 다른 화면에 떴으면 BACK이 대시보드를 닫는다)
+        if "com.android.settings" in cover_top():
+            adb("input", "-d", COVER_DISPLAY, "keyevent", "KEYCODE_BACK")
 
 
 def apps() -> dict:

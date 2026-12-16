@@ -585,7 +585,11 @@ PAGE = r"""<!doctype html>
   .menu button:active { background: #1c1c1c; }
   .menu button:disabled { opacity: .35; }
   .close { font-size: 28px !important; border-radius: 28px; padding: 10px 28px; }
-  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: 14px; }
+  /* 칸은 4열 고정 크기로 두고, 넘치면 메뉴 안에서 위아래로 스크롤한다(맨 위에서 아래로 밀면 메뉴가 닫힌다) */
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 186px; gap: 14px; min-height: 0;
+           overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: 8px;
+           touch-action: pan-y; }   /* 페이지 전체는 touch-action: none이라 여기만 세로 스크롤을 허용한다 */
+  .tiles::-webkit-scrollbar { display: none; }
   .tile { border-radius: 20px; padding: 18px 20px; text-align: left; display: grid; align-content: space-between; min-width: 0; }
   .tile { grid-template-columns: minmax(0, 1fr); }
   .tile b { font-size: 30px; font-weight: 500; white-space: nowrap; overflow: hidden; }
@@ -1512,10 +1516,11 @@ function handleAlerts() {
 }
 
 // ---- 터치: 왼쪽·오른쪽 누르기 또는 밀기로 넘김. 만진 뒤 30초는 자동으로 넘기지 않는다. ----
-let pausedUntil = 0, touchStart = null, nightShowUntil = 0;
+let pausedUntil = 0, touchStart = null, nightShowUntil = 0, touchScrolled = false;
 const PAUSE_MS = 30000;
 addEventListener('pointerdown', e => {
   touchStart = { x: e.clientX, y: e.clientY };
+  touchScrolled = false;
   if (document.body.classList.contains('unacked')) {        // 첫 터치는 경고 확인
     (state.alerts || []).forEach(a => acked.add(a.id));
     saveAcked();
@@ -1532,13 +1537,23 @@ addEventListener('pointerdown', e => {
   }
 });
 addEventListener('pointercancel', () => { touchStart = null; });
+$('tiles').addEventListener('scroll', () => { touchScrolled = true; }, { passive: true });
+// 칸 목록 위에서는 브라우저가 세로 밀기를 스크롤로 가져가 pointerup이 오지 않는다. 목록이 맨 위일 때 아래로 끌면 닫는다.
+let tilesTouch = null;
+$('tiles').addEventListener('touchstart', e => { tilesTouch = { y: e.touches[0].clientY, top: $('tiles').scrollTop }; }, { passive: true });
+$('tiles').addEventListener('touchend', e => {
+  const dy = tilesTouch ? e.changedTouches[0].clientY - tilesTouch.y : 0;
+  if (tilesTouch && tilesTouch.top <= 0 && $('tiles').scrollTop <= 0 && dy > 60) closeMenu();
+  tilesTouch = null;
+}, { passive: true });
 addEventListener('pointerup', e => {
   if (!touchStart || e.target.closest('input')) { touchStart = null; return; }   // 슬라이더를 끄는 동작은 넘기기·닫기가 아니다
   const dx = e.clientX - touchStart.x, dy = e.clientY - touchStart.y;
   touchStart = null;
   const vertical = Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx);
   if (document.body.classList.contains('menu-open')) {     // 메뉴에서는 아래로 밀면 닫기만
-    if (vertical && dy > 0) closeMenu();
+    // 칸 목록을 스크롤해 둔 상태면 아래로 미는 건 목록을 올리는 것이다. 맨 위에서만 닫는다.
+    if (vertical && dy > 0 && $('tiles').scrollTop <= 0 && !touchScrolled) closeMenu();
     return;
   }
   if (vertical && dy < 0) { openMenu(); return; }           // 위로 밀면 메뉴
