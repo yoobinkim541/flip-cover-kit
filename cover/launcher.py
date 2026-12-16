@@ -42,7 +42,8 @@ def adb(*args: str, timeout: int = 15) -> str:
             subprocess.run([str(CONNECT)], timeout=40, check=True)
             _connected_at = time.monotonic()
         serial = SERIAL.read_text().strip()
-        result = subprocess.run(["adb", "-s", serial, "shell", *args], capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(["adb", "-s", serial, "shell", *args], capture_output=True, text=True, errors="replace",
+                                timeout=timeout)
         if result.returncode == 0:
             return result.stdout.replace("\r", "")
     raise RuntimeError((result.stderr or result.stdout).strip()[:200])
@@ -60,6 +61,10 @@ def installed() -> set[str]:
 # ---- 지금 재생 중인 미디어(대시보드 턴테이블 화면) ----
 APP_LABELS = {"app.morphe.android.apps.youtube.music": "YouTube Music", "app.morphe.android.youtube": "YouTube",
               "com.sec.android.app.music": "삼성 뮤직", "com.google.android.apps.youtube.music": "YouTube Music"}
+# 동영상 앱의 재생은 음악이 아니므로 턴테이블·가사·아일랜드 원판을 띄우지 않는다
+VIDEO_APPS = {"app.morphe.android.youtube", "com.google.android.youtube", "com.netflix.mediaclient",
+              "com.google.android.apps.youtube.kids", "com.disney.disneyplus", "com.wavve.player", "net.cj.cjhv.gs.tving",
+              "com.coupang.mobile.play", "com.amazon.avod.thirdpartyclient", "com.android.chrome", "com.sec.android.app.sbrowser"}
 STATE = re.compile(r"state=PlaybackState \{state=(\w+)\(\d+\), position=(-?\d+), .*?speed=([\d.]+), updated=(\d+)")
 # 알림 전체 덤프는 무겁고 다른 앱 알림 본문까지 담기므로 곡이 바뀔 때만 다시 읽고, 제목·아티스트만 남긴다
 _names: dict[str, tuple[str | None, str | None]] = {}
@@ -67,22 +72,29 @@ _names: dict[str, tuple[str | None, str | None]] = {}
 
 def media() -> dict | None:
     """재생 중(없으면 일시 정지된) 미디어 세션 하나. 제목·아티스트는 미디어 알림에서, 위치는 세션에서 읽는다."""
-    sessions, current = [], None
+    sessions, current, video_playing = [], None, False
     # 세션 덤프와 기기 가동 시간(세션 시각의 기준)을 adb 한 번으로 읽는다
     dump, _, uptime = adb("dumpsys media_session; echo @@UPTIME; cat /proc/uptime").partition("@@UPTIME")
     for line in dump.splitlines():
         summary = re.search(r"SUMMARY: package=([\w.]+),.*active=(true|false)", line)
         if summary:
             current = {"package": summary.group(1), "active": summary.group(2) == "true"}
-            sessions.append(current)
+            if current["package"] not in VIDEO_APPS:
+                sessions.append(current)
+            else:
+                current = {"video": True}   # 이 세션의 상태 줄은 동영상 재생 여부만 본다
         elif current is not None:
             state = STATE.search(line)
-            if state:
+            if state and current.get("video"):
+                video_playing = video_playing or state.group(1) == "PLAYING"
+            elif state:
                 current.update(state=state.group(1), position=int(state.group(2)), speed=float(state.group(3)),
                                updated=int(state.group(4)))
             description = re.search(r"metadata: size=\d+, description=(.*)", line)
             if description:
                 current["description"] = description.group(1).strip()
+    if video_playing:   # 유튜브·넷플릭스를 보는 동안은 멈춰 둔 음악도 띄우지 않는다
+        return None
     playing = [s for s in sessions if s.get("state") == "PLAYING" and s.get("description")]
     paused = [s for s in sessions if s.get("active") and s.get("state") == "PAUSED" and s.get("description")]
     session = (playing or paused or [None])[0]
@@ -129,6 +141,59 @@ def notify(text: str) -> None:
     adb("cmd", "notification", "post", "-t", shlex.quote("Flip5 경고"), "flip5-alert", shlex.quote(text[:200]))
 
 
+# ---- 갤럭시 버즈 바로 연결 ----
+# 셸에는 특정 기기에 연결하는 명령이 없다. 커버 화면에 블루투스 설정을 열고, 등록된 버즈 항목을 눌러 연결한 뒤 돌아온다.
+BUDS_MATCH = "Buds"
+
+
+def buds_status() -> dict:
+    """등록된 버즈 이름과 연결 여부. 블루투스 덤프의 `주소 | 이름 |` 줄로 주소를 찾고, 그 주소의 `ACL BR/EDR:Y`로 연결을 본다."""
+    dump = adb("dumpsys bluetooth_manager")
+    named = re.search(r"([0-9A-FX:]{17}) \| ([^|]*" + BUDS_MATCH + r"[^|]*) \|", dump)
+    if not named:
+        return {"name": None, "connected": False}
+    address = named.group(1)
+    acl = re.search(re.escape(address) + r"\(Public \)[^\n]*\[ACL BR/EDR:([YN])", dump)
+    return {"name": named.group(2).strip(), "connected": bool(acl and acl.group(1) == "Y")}
+
+
+def ui_bounds(text: str) -> tuple[int, int] | None:
+    """커버 화면 UI 트리에서 text가 그대로인 항목의 가운데 좌표."""
+    xml = adb("uiautomator dump --display-id " + COVER_DISPLAY + " /sdcard/flip5-ui.xml >/dev/null && cat /sdcard/flip5-ui.xml")
+    found = re.search(r'text="' + re.escape(text) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+    if not found:
+        return None
+    x1, y1, x2, y2 = map(int, found.groups())
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def connect_buds() -> dict:
+    status = buds_status()
+    if not status["name"]:
+        return {"ok": False, "error": "등록된 버즈가 없어요"}
+    if status["connected"]:
+        return {"ok": True, "action": "already", "name": status["name"]}
+    adb("cmd", "bluetooth_manager", "enable")
+    adb("am", "start", "--display", COVER_DISPLAY, "-a", "android.settings.BLUETOOTH_SETTINGS")
+    try:
+        point = None
+        for _ in range(6):                       # 설정 화면이 뜨고 기기 목록이 채워질 때까지
+            time.sleep(1)
+            point = ui_bounds(status["name"])
+            if point:
+                break
+        if not point:
+            return {"ok": False, "error": "블루투스 목록에서 버즈를 찾지 못했어요"}
+        adb("input", "-d", COVER_DISPLAY, "tap", str(point[0]), str(point[1]))
+        for _ in range(10):
+            time.sleep(1)
+            if buds_status()["connected"]:
+                return {"ok": True, "action": "connected", "name": status["name"]}
+        return {"ok": False, "error": "버즈가 응답하지 않아요(케이스를 열어 두세요)"}
+    finally:
+        adb("input", "-d", COVER_DISPLAY, "keyevent", "KEYCODE_BACK")   # 블루투스 설정을 닫고 대시보드로
+
+
 def apps() -> dict:
     have = installed()
     return {app_id: {"name": name, "installed": any(p in have for p in packages), "store": bool(store)}
@@ -173,12 +238,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/media":
                 return self.reply(200, {"ok": True, "media": media()})
-            self.reply(200, {"ok": True, "apps": apps()})
+            self.reply(200, {"ok": True, "apps": apps(), "buds": buds_status()})
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             self.reply(502, {"ok": False, "error": str(error)[:200]})
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path not in ("/launch", "/notify", "/media-key") or not self.allowed():
+        if self.path not in ("/launch", "/notify", "/media-key", "/buds") or not self.allowed():
             return self.reply(404, {"ok": False})
         try:
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1024)) or b"{}")
@@ -186,6 +251,12 @@ class Handler(BaseHTTPRequestHandler):
             body = {}
         if not isinstance(body, dict):
             body = {}
+        if self.path == "/buds":
+            try:
+                result = connect_buds()
+                return self.reply(200 if result["ok"] else 409, result)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                return self.reply(502, {"ok": False, "error": f"버즈를 연결할 수 없어요: {str(error)[:100]}"})
         if self.path == "/media-key":
             if body.get("key") not in MEDIA_KEYS:
                 return self.reply(400, {"ok": False, "error": "모르는 키"})

@@ -440,7 +440,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         targets = {"/api/wake": ("wake_url", "데스크탑 스위치"), "/api/lighting": ("lighting_url", "데스크탑"),
                    "/api/launch": ("launcher_url", "앱 실행기"), "/api/notify": ("launcher_url", "앱 실행기"),
-                   "/api/media-key": ("launcher_url", "앱 실행기")}
+                   "/api/media-key": ("launcher_url", "앱 실행기"), "/api/buds": ("launcher_url", "앱 실행기")}
         if self.path not in targets:
             self.send(404, b"not found", "text/plain")
             return
@@ -453,7 +453,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(501, json.dumps({"ok": False, "error": f"{label} 주소가 설정되지 않았어요"}, ensure_ascii=False).encode("utf-8"),
                       "application/json; charset=utf-8")
             return
-        url = self.config[key] + {"/api/launch": "/launch", "/api/notify": "/notify", "/api/media-key": "/media-key"}.get(self.path, "")
+        url = self.config[key] + {"/api/launch": "/launch", "/api/notify": "/notify", "/api/media-key": "/media-key",
+                                  "/api/buds": "/buds"}.get(self.path, "")
         payload = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096))
         request = urllib.request.Request(url, method="POST", data=payload,
                                          headers={"Content-Type": "application/json", "X-Flip5": "1"})
@@ -824,6 +825,7 @@ PAGE = r"""<!doctype html>
       <button type="button" class="tile app" data-app="settings"><b>설정</b><span id="a-settings">폰 설정</span></button>
       <button type="button" class="tile" data-act="light"><b>PC 조명</b><span id="t-light"></span></button>
       <button type="button" class="tile" data-act="wake"><b>데스크탑 켜기</b><span id="t-wake"></span></button>
+      <button type="button" class="tile" data-act="buds"><b>버즈 연결</b><span id="t-buds"></span></button>
       <button type="button" class="tile" data-act="rotate"><b>자동 넘김</b><span id="t-rotate"></span></button>
       <button type="button" class="tile" data-act="alerts"><b>경고 목록</b><span id="t-alerts"></span></button>
       <button type="button" class="tile" data-act="mute"><b>경고 소리</b><span id="t-mute"></span></button>
@@ -1287,7 +1289,15 @@ async function loadApps() {
       label.textContent = app.installed ? (id === 'settings' ? '폰 설정' : '열기') : app.store ? '스토어에서 받기' : '설치 대기 중';
       document.querySelector(`[data-app="${id}"]`).disabled = !app.installed && !app.store;
     }
+    showBuds(s.buds);
   } catch (e) { /* 실행기가 없으면 칸 이름만 보인다 */ }
+}
+// 버즈 칸: 등록된 버즈 이름과 연결 상태. 누르면 실행기가 커버 화면의 블루투스 설정에서 그 버즈를 눌러 연결한다.
+function showBuds(buds) {
+  const tile = document.querySelector('[data-act="buds"]');
+  tile.disabled = !buds?.name;
+  tile.classList.toggle('on', !!buds?.connected);
+  $('t-buds').textContent = !buds?.name ? '등록된 버즈 없음' : buds.connected ? `연결됨 · ${buds.name}` : '눌러서 연결';
 }
 function closeMenu() {
   document.body.classList.remove('menu-open', 'light-open', 'alerts-open');
@@ -1391,6 +1401,12 @@ $('tiles').addEventListener('click', async e => {
   if (act === 'light') { document.body.classList.add('light-open'); $('menu-title').textContent = 'PC 조명'; lightNote = ''; renderLight(); }
   if (act === 'alerts') { document.body.classList.add('alerts-open'); $('menu-title').textContent = '경고 목록'; renderAlertList(); fitText($('menu')); return; }
   if (act === 'wake') { try { await sendWake(); } catch (err) { $('t-wake').textContent = err.message; return; } }
+  if (act === 'buds') {
+    $('t-buds').textContent = '연결하는 중(최대 15초)';
+    try { const s = await post('/api/buds'); showBuds({ name: s.name, connected: true }); }
+    catch (err) { $('t-buds').textContent = err.message; }
+    return;
+  }
   if (act === 'rotate') {
     const next = ROTATE_CHOICES[(ROTATE_CHOICES.indexOf(settings.rotateSeconds) + 1) % ROTATE_CHOICES.length];
     settings.rotateSeconds = next;

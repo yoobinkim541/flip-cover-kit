@@ -14,9 +14,9 @@ Turn the Galaxy Z Flip5 **cover screen (Flex Window, 748×720)** into an always-
 |---|---|
 | **Gauges** | One page per machine: 54-segment LED ring (color per segment by threshold), load arc, spinning "pump" ring, 4-minute sparkline, and three side stats (memory, disk, uptime / VRAM, CPU…). Pages rotate every 5–30 s. |
 | **Workload pages** | Pages that appear only while something runs: local LLM (tokens/s, prefill, 576-cell expert map from Basalt `/metrics`) and ComfyUI video/image generation progress. |
-| **Music** | Whatever is playing on the phone (any media session) as a picture-disc turntable: the album cover spins as the record, the tonearm moves inward as the track progresses. Synced lyrics (3 lines) from [LRCLIB](https://lrclib.net), cover art from the iTunes Search API, previous / play-pause / next buttons. |
+| **Music** | Whatever music is playing on the phone (any media session except video apps such as YouTube/Netflix) as a picture-disc turntable: the album cover spins as the record, the tonearm moves inward as the track progresses. Synced lyrics (3 lines) from [LRCLIB](https://lrclib.net), cover art from the iTunes Search API, previous / play-pause / next buttons. |
 | **Alerts** | Server offline, CPU/GPU overheat, disk/memory full, failed render job → full-screen red alert ring, one phone notification (notification volume, respects Do Not Disturb, never mixed into your music). Tap the red dot to see it again; the menu keeps an alert log. |
-| **Menu** | Swipe up: launch apps on the cover screen (YouTube, YT Music, Netflix, …), PC RGB lighting (effects + HSV sliders via OpenRGB), wake the desktop, rotation interval, mute, dim, screen off. |
+| **Menu** | Swipe up: launch apps on the cover screen (YouTube, YT Music, Netflix, …), one-tap Galaxy Buds connect, PC RGB lighting (effects + HSV sliders via OpenRGB), wake the desktop, rotation interval, mute, dim, screen off. |
 | **Island** | A tiny Android overlay app uses the camera strip that web pages can't draw into: page name + clock while the dashboard is open, a spinning album disc or clock when another app is in front (tap → back to the dashboard). |
 | **Readable on a tiny screen** | Long text never gets an ellipsis: it shrinks to fit (down to 60%) and then wraps at word boundaries (Korean/Japanese aware). Burn-in protection, night blackout, evening dimming. |
 
@@ -114,9 +114,9 @@ MIT
 |---|---|
 | **게이지** | 기기마다 한 화면: 54칸 LED 링(칸마다 기준값 색), 점유율 호, 도는 "펌프" 링, 최근 4분 추이선, 오른쪽 세 수치(메모리·디스크·가동 시간 / VRAM·CPU…). 5~30초마다 넘깁니다. |
 | **작업 화면** | 돌 때만 끼어드는 화면: 로컬 LLM(토큰/초, 프리필, Basalt `/metrics`의 576칸 전문가 맵), ComfyUI 영상·이미지 생성 진행률. |
-| **음악** | 폰에서 재생 중인 곡(모든 미디어 세션)을 픽처 디스크 턴테이블로: 표지가 판으로 돌고 톤암이 곡 진행만큼 들어갑니다. [LRCLIB](https://lrclib.net) 싱크 가사 세 줄, iTunes 검색 표지, 이전·재생/일시 정지·다음 버튼. |
+| **음악** | 폰에서 재생 중인 곡(유튜브·넷플릭스 같은 동영상 앱은 제외)을 픽처 디스크 턴테이블로: 표지가 판으로 돌고 톤암이 곡 진행만큼 들어갑니다. [LRCLIB](https://lrclib.net) 싱크 가사 세 줄, iTunes 검색 표지, 이전·재생/일시 정지·다음 버튼. |
 | **경고** | 서버 무응답, CPU/GPU 과열, 디스크·메모리 부족, 렌더 작업 실패 → 빨간 경고 링 화면과 폰 알림 한 번(알림 볼륨, 방해 금지 따름, 음악에 섞이지 않음). 빨간 점을 누르면 다시 보고, 메뉴에 경고 기록이 남습니다. |
-| **메뉴** | 위로 밀기: 커버 화면에서 앱 열기(YouTube, YT Music, Netflix…), PC RGB 조명(OpenRGB 효과·HSV 슬라이더), 데스크탑 켜기, 넘김 간격, 소리 끄기, 어둡게, 화면 끄기. |
+| **메뉴** | 위로 밀기: 커버 화면에서 앱 열기(YouTube, YT Music, Netflix…), 갤럭시 버즈 바로 연결, PC RGB 조명(OpenRGB 효과·HSV 슬라이더), 데스크탑 켜기, 넘김 간격, 소리 끄기, 어둡게, 화면 끄기. |
 | **아일랜드** | 웹 페이지가 그릴 수 없는 카메라 옆 띠를 작은 오버레이 앱이 씁니다: 대시보드가 보이면 화면 이름·시각, 다른 앱 위에서는 도는 앨범 원판이나 시각(누르면 대시보드로). |
 | **작은 화면에서 읽히게** | 긴 글자는 말줄임표로 자르지 않고 60%까지 줄인 뒤 띄어쓰기 단위로 줄을 바꿉니다(한국어·일본어 고려). 번인 방지, 밤에는 화면 끔, 저녁에는 어둡게. |
 
