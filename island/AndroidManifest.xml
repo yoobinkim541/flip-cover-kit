@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flip5 커버 화면 아일랜드: 대시보드를 내리면 위쪽 띠의 카메라와 시스템 버튼 사이에 작게 떠 있는다. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.flipcoverkit.island"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="34" />
+
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- 누르면 여는 대시보드 WebAPK(이름은 기기마다 다르다). 안드로이드 11부터 다른 앱을 찾으려면 적어 둬야 해서 실행 가능한 앱 전체를 연다 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <!-- 대시보드 서버는 폰 안의 127.0.0.1:8070(평문 HTTP)뿐이다 -->
+    <application android:label="Flip5 아일랜드" android:usesCleartextTraffic="true" android:allowBackup="false">
+        <!-- adb 셸(DUMP 권한)과 시스템만 시작할 수 있다 -->
+        <service android:name=".IslandService"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="cover screen status island" />
+        </service>
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

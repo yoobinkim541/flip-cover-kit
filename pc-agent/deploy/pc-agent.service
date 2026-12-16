@@ -1,0 +1,18 @@
+# 데스크탑 Ubuntu에서 PC 상태 API를 tailnet 주소에만 연다(사용자 서비스, linger 필요).
+# 설치: pc-agent/README.md
+[Unit]
+Description=PC status agent (tailnet only)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/flip5-pc-agent
+# Tailscale이 늦게 뜨면 주소가 비어 실패하고, 10초 뒤 다시 시도한다.
+# 빈 주소로 띄우면 uvicorn이 모든 인터페이스(집 LAN 포함)에 열리므로 반드시 막는다.
+ExecStart=/bin/sh -c 'h=$$(tailscale ip -4 | head -n1); [ -n "$$h" ] || exit 1; FLIP5_API_HOST=$$h exec %h/flip5-pc-agent/.venv/bin/python -m app.main'
+Environment=FLIP5_API_PORT=8787
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,10 @@
+# Morphe 패치 YouTube·YouTube Music·MicroG-RE를 Flip5에 자동 설치·갱신(README.md)
+[Unit]
+Description=Morphe YouTube/YT Music auto update for Flip5
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/morphe-update
+Nice=10
+TimeoutStartSec=1h
